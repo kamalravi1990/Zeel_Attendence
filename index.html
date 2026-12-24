@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Zeel Attendance Tracker</title>
+<link rel="manifest" href="manifest.json">
+<meta name="claude:search" content="A monthly attendance tracker with punch in and punch out buttons. It records daily duration, tracks a grace minute balance, Saturday half days, leaves and festival holidays. Looks like a simple time card.">
+<style>
+:root{--bg:#eef2f6;--card:#fff;--ink:#14263d;--mut:#5b6b80;--line:#d3dce6;--in:#0f766e;--out:#b4462b;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101823;--card:#1a2534;--ink:#e8eef6;--mut:#9badc2;--line:#33445a;--in:#2a9d8f;--out:#d9684b;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101823;--card:#1a2534;--ink:#e8eef6;--mut:#9badc2;--line:#33445a;--in:#2a9d8f;--out:#d9684b;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:520px;margin:auto;padding:16px}
+h1{font-size:20px;margin:0 0 12px}h2{font-size:16px;margin:20px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+.big{font-size:40px;font-weight:700}.mut{color:var(--mut)}.bad{color:var(--out)}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+button,input,select,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px;box-sizing:border-box;width:100%}
+#pin,#pout{color:#fff;font-size:18px;font-weight:700;padding:18px;border:0}
+#pin{background:var(--in)}#pout{background:var(--out)}button:disabled{opacity:.35}
+label{display:block;font-size:13px;color:var(--mut);margin-bottom:8px}
+.day{display:flex;justify-content:space-between;gap:8px;text-align:left;margin-bottom:6px}
+.day span:last-child{text-align:right}
+main{padding-bottom:90px}button,input,select{min-height:48px}input,select,textarea{font-size:16px}
+section{display:none}section.on{display:block}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0)}
+nav button{border:0;border-radius:0;min-height:58px}nav button.on{font-weight:700;border-top:3px solid var(--in)}
+#month{margin-bottom:12px}
+a{color:var(--in)}summary{min-height:32px;font-weight:700}nav button{padding:4px;min-width:0}
+#news[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Zeel Attendance Tracker</h1>
+<p id="msg" class="mut" role="status">Loading your records…</p>
+<input type="month" id="month" aria-label="Month">
+<section id="home" class="on"><div class="card"><div class="mut">Remaining, without 270 grace</div><div class="big" id="bal">–</div><div class="mut">Remaining, with 270 grace</div><div id="withg" style="font-size:22px;font-weight:700;margin-bottom:8px">–</div><div id="sum" class="mut"></div></div>
+<div class="row"><button id="pin" disabled>Punch in</button><button id="pout" disabled>Punch out</button></div>
+<p id="today" class="mut"></p>
+
+<h2>Holidays</h2>
+<div class="card"><select id="hy" aria-label="Holiday year"></select><div id="hlist"></div></div>
+</section>
+<section id="list"><h2>Days</h2><div id="days"></div>
+<h2>Add or edit a day</h2>
+<div class="card">
+<label>Date<input type="date" id="d"></label>
+<div class="row"><label>In<input type="time" step="1" id="i"></label><label>Out<input type="time" step="1" id="o"></label></div>
+<label>Leave<select id="l"><option value="">None</option><option value="full">Paid leave, full day</option><option value="half">Paid leave, half day</option></select></label>
+<div class="row"><button id="save" disabled>Save day</button><button id="del">Delete day</button></div></div>
+</section>
+<section id="report"><h2>Yearly report</h2>
+<div class="row"><select id="ry" aria-label="Year"></select><select id="rm" aria-label="Month"></select></div>
+<select id="rt" aria-label="Show"><option value="all">All records</option><option value="leave">Leaves</option><option value="short">Short or absent days</option><option value="extra">Overtime days</option></select>
+<div class="card" id="rsum"></div><button id="csv">Download for Excel</button><div id="rows"></div></section>
+<section id="settings"><h2>Leaves in a year</h2><p class="mut">For another year, pick it on the Report tab first.</p>
+<div class="card"><label>Number of leaves for <span id="ly"></span><input type="number" id="leaves" min="0" step="0.5" inputmode="decimal"></label><button id="saveleaves">Save leaves</button></div>
+<h2>Festival holidays</h2>
+<div class="card"><p class="mut">New Year, Republic Day, Maharashtra Day, Independence Day, Gandhi Jayanti and Christmas repeat every year. Your 2026 festivals are already added. For later years, add the festival dates from your office list.</p><label>One per line, as YYYY-MM-DD Name<textarea id="hol" rows="5" placeholder="YYYY-MM-DD Holi"></textarea></label><button id="savehol" disabled>Save holidays</button></div>
+<h2>Remaining balance</h2>
+<div class="card"><label>Balance at the end of this date<input type="date" id="from"></label><label>Balance in minutes (use - if short)<input type="number" id="target" step="1"></label><div class="row"><button id="savebal">Set balance</button><button id="resetbal">Remove manual change</button></div></div>
+<h2>Screen lock</h2>
+<div class="card"><p class="mut" id="lockstate"></p><button id="lockbtn"></button></div>
+<h2>Backup</h2><p class="mut"><span id="dirstate"></span></p>
+<div class="card"><p class="mut">Records are saved on this phone, inside this browser. No cookies are used. Download a backup every week.</p><button id="pickdir">Choose backup folder</button><button id="backup">Download backup</button><label>Restore from a backup<input type="file" id="restore" accept=".txt,.json"></label></div>
+</section>
+<section id="help"><h2>How to use</h2>
+<details class="card"><summary>Daily use</summary><p>Tap <b>Punch in</b> when you arrive and <b>Punch out</b> when you leave. Both are needed, or the day counts as absent.</p></details>
+<details class="card"><summary>Fix or delete a day</summary><p>Open <b>Days</b> and tap the day. Change the times or leave and tap <b>Save day</b>, or tap <b>Delete day</b> twice.</p></details>
+<details class="card"><summary>Leaves and reports</summary><p>Enter your yearly leaves in <b>Settings</b>. Open <b>Report</b> to filter records and download them for Excel.</p></details>
+<details class="card"><summary>Set the balance</summary><p>In <b>Settings</b>, pick a date and enter your balance at the end of that date. Later days add to it.</p></details>
+<details class="card"><summary>Rules</summary><p>9 hours a day, 4 hours 30 minutes on Saturday. Balance starts at 0 each month and may go down to −270 minutes. An absent day deducts 1 leave and a missed required Saturday half a leave. Required Saturdays: 2 of 4, or 3 of 5.</p></details>
+<details class="card"><summary>Keep your data safe</summary><p>Records stay only on this phone. Download a backup from <b>Settings</b> every week. To restore it, use <b>Restore from a backup</b>.</p></details>
+<h2>Contact</h2>
+<div class="card"><a href="https://github.com/kamalravi1990/Zeel_Attendence/issues">Report a problem on GitHub</a> (needs a GitHub account)<br><br><a href="https://github.com/kamalravi1990">github.com/kamalravi1990</a></div>
+<h2>About</h2><div class="card">Zeel Attendance Tracker<br>Version <span id="ver"></span>, December 2026<br><br><button id="shownews">What’s new</button></div>
+</section>
+</main>
+<div id="news" hidden role="dialog" aria-modal="true" aria-label="What’s new" style="position:fixed;inset:0;z-index:5;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px">
+<div class="card" style="max-width:420px;max-height:80vh;overflow:auto"><h2 style="margin-top:0">What’s new in <span id="newsver"></span></h2><ul id="newslist"></ul><button id="newsok">Got it</button></div></div>
+<nav><button data-t="home" class="on">Punch</button><button data-t="list">Days</button><button data-t="report">Report</button><button data-t="settings">Settings</button><button data-t="help">Help</button></nav>
+<script>
+const $=id=>document.getElementById(id),FULL=540*60,HALF=270*60;
+const p=n=>String(n).padStart(2,'0');
+const iso=d=>d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());
+const clock=d=>p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());
+const secs=t=>{const[a,b,c=0]=t.split(':').map(Number);return a*3600+b*60+c};
+const hms=s=>p(Math.floor(s/3600))+':'+p(Math.floor(s/60)%60)+':'+p(s%60);
+const mins=s=>(s<0?'−':'')+Math.floor(Math.abs(s)/60)+' min';
+let ADJ={},GRACE=270*60,col=null,recs={},hols={},holText='',holDirty=false;
+
+const FIXED={'01-01':'New Year','01-26':'Republic Day','05-01':'Maharashtra Day','08-15':'Independence Day','10-02':'Gandhi Jayanti','12-25':'Christmas'};
+const LISTED={'2026-03-03':'Holi','2026-03-19':'Gudipadwa','2026-08-28':'Raksha Bandhan','2026-09-14':'Ganesh Chaturthi','2026-09-25':'Anant Chaturthi','2026-10-20':'Dassera','2026-11-09':'Diwali','2026-11-10':'Diwali New Year','2026-11-11':'Bhaiduj'};
+const holiday=d=>hols[d]??LISTED[d]??FIXED[d.slice(5)];
+function compute(month){
+  const today=iso(new Date()),start=Object.keys(recs).sort()[0]||today;
+  const [y,m]=month.split('-').map(Number),n=new Date(y,m,0).getDate();
+  const days=[];
+  for(let k=1;k<=n;k++){const date=month+'-'+p(k),r=recs[date]||{},w=new Date(y,m-1,k).getDay();
+    days.push({date,r,w,h:holiday(date),worked:r.in&&r.out?secs(r.out)-secs(r.in):0,done:!!(r.in&&r.out)})}
+  const sats=days.filter(x=>x.w===6),open=sats.filter(x=>x.h===undefined&&!x.r.leave);
+  let need=Math.max(0,Math.min(sats.length-2,open.length)-open.filter(x=>x.date<start).length);
+  let bal=0,total=0,satDone=0;
+  for(const x of days){
+    let req=0;const off=x.w===0||x.h!==undefined,live=x.date>=start&&x.date<=today;
+    if(!off&&x.w===6){if(x.done&&!x.r.leave&&satDone<need){req=HALF;satDone++}}
+    else if(!off&&live&&x.r.leave!=='full')req=x.r.leave==='half'?HALF:FULL;
+    x.pending=(x.r.in&&!x.r.out)||(x.date===today&&!x.done);
+    x.show=x.r.in||x.r.leave||(live&&!off&&x.w!==6&&x.date<today)||x.h!==undefined;
+    x.absent=x.w!==6&&!off&&live&&x.date<today&&!x.done&&x.r.leave!=='full'?(x.r.leave==='half'?.5:1):0;
+    x.diff=x.absent||x.pending||x.date>today?0:x.worked-req;
+    bal+=x.diff;total+=x.worked;
+  }
+  const left=open.filter(x=>x.date>=today&&x.date>=start&&!x.done).length;
+  const missed=Math.max(0,need-satDone-left);
+  
+  const st=ADJ[month],set=st&&typeof st==='object'?st:null,adj=set?0:(st||0)*60;
+  const after=set?days.filter(x=>x.date>set.date).reduce((a,x)=>a+x.diff,0):0;
+  bal=set?set.value*60+after:bal+adj;
+  return{days,adj,set,after,bal,total,satDone,need,missed};
+}
+
+function render(){
+  const month=$('month').value;if(!month)return;
+  const c=compute(month);
+  $('bal').textContent=mins(c.bal);
+  const small=document.createElement('div');small.style.fontSize='24px';small.textContent=(c.bal<0?'−':'')+hms(Math.abs(c.bal));$('bal').append(small);
+  const g=c.bal+GRACE;$('withg').textContent=mins(g)+' · '+(g<0?'−':'')+hms(Math.abs(g));$('bal').className='big'+(c.bal<-GRACE?' bad':'');
+  $('sum').textContent=(c.bal<-GRACE?'You are short. Cover it with overtime this month. ':'')+'Allowed down to −'+mins(GRACE)+(c.set?', set to '+mins(c.set.value*60)+' up to '+c.set.date+', changes after that '+mins(c.after):', overtime minus shortfall '+mins(c.bal-c.adj)+(c.adj?', manual change '+mins(c.adj):''))+'. Worked '+hms(c.total)+'. Required Saturdays: '+c.satDone+' of '+c.need+(c.missed?', '+c.missed+' missed (half leave each)':'')+'.';
+  $('days').textContent='';
+  for(const x of c.days.filter(x=>x.show)){
+    const b=document.createElement('button');b.className='day';
+    const a=document.createElement('span'),z=document.createElement('span');
+    const tag=x.r.leave?x.r.leave+' leave':x.h!==undefined?x.h||'Holiday':'';
+    a.textContent=new Date(x.date+'T00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',weekday:'short'})+(tag?', '+tag:'')+(x.r.in?' · '+x.r.in+' to '+(x.r.out||'?'):'');
+    z.textContent=x.absent?'Absent, '+x.absent+' leave':x.done?Math.floor(x.worked/60)+' min, '+hms(x.worked)+' ('+(x.diff<0?'':'+')+mins(x.diff)+')':x.r.in?'No punch out':x.diff<0?(x.r.leave?'':'Absent ')+mins(x.diff):'';
+    if(x.diff<0||x.absent)z.className='bad';
+    b.append(a,z);b.onclick=()=>{$('d').value=x.date;fill();$('d').scrollIntoView()};
+    $('days').append(b);
+  }
+  if(!$('days').firstChild)$('days').textContent='No records this month. Punch in or add a day below.';
+  const t=recs[iso(new Date())]||{};
+  $('pin').disabled=!col||!!t.in;$('pout').disabled=!col||!t.in||!!t.out;
+  $('today').textContent=estimate(t);holidayList();
+}
+function holidayList(){
+  const today=iso(new Date()),Y=+today.slice(0,4);
+  if(!$('hy').options.length){for(const y of [Y,Y+1])$('hy').add(new Option(y,y));$('hy').onchange=holidayList}
+  const y=$('hy').value,all=new Set([...Object.keys(FIXED).map(k=>y+'-'+k),...Object.keys(LISTED),...Object.keys(hols)].filter(d=>d.startsWith(y)));
+  $('hlist').textContent='';
+  for(const d of [...all].sort()){
+    const [c,w]=d<today?['#d64545','Passed']:d===today?['#22914f','Today']:['#3b82d6','Upcoming'];
+    const row=document.createElement('div'),a=document.createElement('span'),b=document.createElement('span');
+    row.className='day';row.style.cssText='color:'+c+';padding:8px 0;margin:0;border-bottom:1px solid var(--line)';
+    a.textContent=new Date(d+'T00:00').toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})+' · '+holiday(d);
+    b.textContent=w;row.append(a,b);$('hlist').append(row)}
+}
+function estimate(t){
+  if(t.in&&t.out)return 'Today: in '+t.in+', out '+t.out+'.';
+  if(t.leave==='full')return 'You are on leave today.';
+  const now=new Date(),d=iso(now),c=compute(d.slice(0,7)),w=now.getDay();
+  const req=w===0||holiday(d)!==undefined?0:w===6?(c.satDone<c.need?HALF:0):t.leave==='half'?HALF:FULL;
+  const start=secs(t.in||clock(now)),bal=Math.trunc(c.bal/60)*60+GRACE;
+  const at=s=>s>=86400?'after midnight':hms(s).slice(0,5);
+  const head=t.in?'Today: in '+t.in+'. ':'If you punch in now: ';
+  if(!req)return head+'No hours are required today, so all time counts as overtime.';
+  const leave=start+Math.max(0,req-bal);
+  return head+'Full hours end at '+at(start+req)+'. '+(bal<0?'To also clear your '+mins(-bal)+' shortage beyond grace, leave at '+at(leave)+'.':bal>=req?'Your grace covers the whole day.':'Using your remaining grace of '+mins(bal)+', you can leave at '+at(leave)+'.')+(leave>75600?' That is after the 21:00 office closing time.':'');
+}
+setInterval(()=>col&&render(),60000);
+function fill(){const r=recs[$('d').value]||{};$('i').value=r.in||'';$('o').value=r.out||'';$('l').value=r.leave||''}
+
+async function write(date,r){
+  try{
+    const ref=col.doc('d-'+date);
+    if(!r.in&&!r.out&&!r.leave)await ref.delete();
+    else{const s=r.in&&r.out?secs(r.out)-secs(r.in):null;
+      await ref.set({date,in:r.in||'',out:r.out||'',leave:r.leave||'',minutes:s===null?null:Math.floor(s/60),duration:s===null?'':hms(s)})}
+    $('msg').textContent='Saved.';
+  }catch(e){$('msg').textContent='Could not save. Check your connection and try again.'}
+}
+$('pin').onclick=()=>{const n=new Date(),d=iso(n);$('pin').disabled=true;write(d,{...recs[d],in:clock(n)})};
+$('pout').onclick=()=>{const n=new Date(),d=iso(n);$('pout').disabled=true;write(d,{...recs[d],out:clock(n)})};
+$('save').onclick=()=>{const d=$('d').value,i=$('i').value,o=$('o').value;
+  if(!d){$('msg').textContent='Pick a date first.';return}
+  if(o&&(!i||secs(o)<=secs(i))){$('msg').textContent='Out time needs an earlier in time.';return}
+  write(d,{in:i,out:o,leave:$('l').value});$('msg').scrollIntoView()};
+$('d').onchange=fill;
+let armed='';
+$('del').onclick=async()=>{const d=$('d').value;
+  if(!recs[d]){$('msg').textContent='No record on that date.'}
+  else if(armed!==d){armed=d;$('msg').textContent='Tap Delete day again to delete '+d+'.'}
+  else{armed='';await write(d,{});fill();$('msg').textContent='Deleted '+d+'.'}
+  $('msg').scrollIntoView()};$('month').onchange=render;
+$('hol').oninput=()=>holDirty=true;
+$('savehol').onclick=async()=>{try{await col.doc('holidays').set({text:$('hol').value});holDirty=false;$('msg').textContent='Holidays saved.'}catch(e){$('msg').textContent='Could not save holidays. Try again.'}$('msg').scrollIntoView()};
+
+$('month').value=iso(new Date()).slice(0,7);$('d').value=iso(new Date());
+const KEY='attendance-v1';
+const read=()=>JSON.parse(localStorage.getItem(KEY)||'{}');
+const put=o=>{localStorage.setItem(KEY,JSON.stringify(o));emit();autoBackup()};
+function emit(){
+  const docs=Object.values(read());ADJ=read().settings?.adj||{};recs={};hols={};holText='';
+  for(const v of docs){if(v.date)recs[v.date]=v;else if(typeof v.text==='string')holText=v.text}
+  for(const line of holText.split('\n')){const m=line.trim().match(/^(\d{4}-\d{2}-\d{2})\s*(.*)$/);if(m)hols[m[1]]=m[2]}
+  if(!holDirty)$('hol').value=holText;render();
+}
+try{
+  read();localStorage.setItem(KEY+'-test','1');
+  col={doc:id=>({set:async v=>{const o=read();o[id]=v;put(o)},delete:async()=>{const o=read();delete o[id];put(o)}})};
+  $('save').disabled=$('savehol').disabled=false;$('msg').textContent='';emit();fill();
+}catch(e){$('msg').textContent='This browser can’t save records. Turn off private mode and reload.'}
+async function setAdj(reset){
+  const date=$('from').value,v=$('target').value,month=date.slice(0,7);
+  if(!col||!date||date>iso(new Date())){$('msg').textContent='Pick a date, today or earlier.'}
+  else if(!reset&&(v===''||!Number.isInteger(Number(v)))){$('msg').textContent='Enter the balance as whole minutes.'}
+  else{const st=read().settings||{},adj={...st.adj};
+    if(reset)delete adj[month];else adj[month]={date,value:Number(v)};
+    try{await col.doc('settings').set({...st,adj});$('target').value='';$('month').value=month;render();$('msg').textContent=reset?'Manual balance removed for '+month+'.':'Balance set to '+v+' minutes as of '+date+'.'}
+    catch(e){$('msg').textContent='Could not save the balance.'}}
+  $('msg').scrollIntoView()}
+$('from').value=$('from').max=iso(new Date());
+$('savebal').onclick=()=>setAdj(false);$('resetbal').onclick=()=>setAdj(true);
+window.addEventListener('storage',()=>col&&emit());
+$('backup').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(read())],{type:'application/json'}));a.download='attendance-backup-'+iso(new Date())+'.txt';a.click()};
+$('restore').onchange=async e=>{try{const o=JSON.parse(await e.target.files[0].text());
+  if(!Object.keys(o).every(k=>k==='holidays'||k==='settings'||/^d-\d{4}-\d{2}-\d{2}$/.test(k)))throw 0;
+  put({...read(),...o});$('msg').textContent='Backup restored.'}catch(x){$('msg').textContent='That file is not an attendance backup.'}$('msg').scrollIntoView()};
+render();
+
+const day=v=>v+(v===1?' day':' days');
+const Y=new Date().getFullYear();
+$('rm').add(new Option('Whole year',''));
+for(let i=1;i<=12;i++)$('rm').add(new Option(new Date(2000,i-1).toLocaleString('en',{month:'long'}),p(i)));
+let rows=[];
+function report(){
+  const have=new Set([Y,Y+1,...Object.keys(recs).map(d=>+d.slice(0,4))]),cur=+$('ry').value||Y;
+  $('ry').textContent='';[...have].sort().forEach(y=>$('ry').add(new Option(y,y,false,y===cur)));
+  const y=$('ry').value,m=$('rm').value,t=$('rt').value;
+  const all=[];let taken=0,inView=0,missed=0;
+  for(let i=1;i<=12;i++){const c=compute(y+'-'+p(i)),n=c.days.reduce((a,x)=>a+x.absent,0)+c.missed*.5+c.days.reduce((a,x)=>a+(x.r.leave==='full'?1:x.r.leave==='half'?.5:0),0);
+    taken+=n;if(!m||m===p(i)){inView+=n;missed+=c.missed}}
+  for(let i=1;i<=12;i++){const mm=p(i);if(m&&m!==mm)continue;
+    all.push(...compute(y+'-'+mm).days.filter(x=>x.r.in||x.r.leave||x.diff<0||x.absent))}
+  const allowed=read().settings?.leaves?.[y];
+  $('rsum').textContent='';
+  [['Leaves in '+y,allowed===undefined?'Not set (see Settings)':day(allowed)],['Leaves taken or booked',day(taken)],['Leaves pending',allowed===undefined?'–':day(allowed-taken)],
+   ['Leaves in this period',day(inView)],['Days worked',all.filter(x=>x.done).length],['Hours worked',hms(all.reduce((n,x)=>n+x.worked,0))],['Short days',all.filter(x=>x.diff<0).length],['Absent days',all.filter(x=>x.absent).length],['Missed Saturdays',missed]]
+   .forEach(([a,b])=>{const d=document.createElement('div');d.className='day';const l=document.createElement('span'),r=document.createElement('strong');l.textContent=a;r.textContent=b;d.append(l,r);$('rsum').append(d)});
+  rows=all.filter(x=>t==='all'||(t==='leave'&&x.r.leave)||(t==='short'&&(x.diff<0||x.absent))||(t==='extra'&&x.diff>0));
+  $('rows').textContent=rows.length?'':'No records match.';
+  for(const x of rows){const d=document.createElement('div');d.className='card';
+    d.textContent=x.date+(x.r.leave?', '+x.r.leave+' leave':'')+(x.absent?', absent ('+x.absent+' leave)':'')+(x.r.in?' · '+x.r.in+' to '+(x.r.out||'?'):'')+(x.done?' · '+hms(x.worked):'')+(x.diff?' · '+mins(x.diff):'');$('rows').append(d)}
+  $('ly').textContent=y;if(document.activeElement!==$('leaves'))$('leaves').value=allowed??'';
+}
+$('ry').onchange=$('rm').onchange=$('rt').onchange=report;
+$('csv').onclick=()=>{
+  const lines=[['Date','In','Out','Leave','Minutes','Duration','Balance change (min)'],...rows.map(x=>[x.date,x.r.in,x.r.out,x.absent?'absent '+x.absent:x.r.leave,x.done?Math.floor(x.worked/60):'',x.done?hms(x.worked):'',Math.trunc(x.diff/60)])];
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.map(l=>l.join(',')).join('\r\n')],{type:'text/csv'}));
+  a.download='attendance-'+$('ry').value+($('rm').value?'-'+$('rm').value:'')+'.csv';a.click()};
+$('saveleaves').onclick=async()=>{const v=$('leaves').value,n=Number(v),y=$('ry').value;
+  if(!col||v===''||!(n>=0)){$('msg').textContent='Enter the number of leaves.'}
+  else{const st=read().settings||{};try{await col.doc('settings').set({...st,leaves:{...st.leaves,[y]:n}});$('msg').textContent='Saved '+day(n)+' of leave for '+y+'.';report()}catch(e){$('msg').textContent='Could not save.'}}
+  $('msg').scrollIntoView()};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('section,nav button').forEach(e=>e.classList.toggle('on',e.id===b.dataset.t||e===b));
+  $('month').hidden=!['home','list'].includes(b.dataset.t);
+  if(b.dataset.t==='report'||b.dataset.t==='settings')report();scrollTo(0,0)});
+report();
+navigator.storage?.persist?.();
+const LOCK='attendance-lock';let okUntil=0;
+const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+function lockText(){const on=!!localStorage.getItem(LOCK);
+  $('lockstate').textContent=on?'On. Fingerprint or phone PIN is needed to edit, delete or restore.':'Off. Anyone holding your phone can change records.';
+  $('lockbtn').textContent=on?'Turn off lock':'Turn on lock'}
+async function verify(){
+  const id=localStorage.getItem(LOCK);
+  if(!id||Date.now()<okUntil)return true;
+  try{await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:'public-key',id:new Uint8Array(JSON.parse(id)),transports:['internal']}],userVerification:'required'}});
+    okUntil=Date.now()+60000;return true}
+  catch(e){$('msg').textContent='Not verified. Nothing was changed.';$('msg').scrollIntoView();return false}
+}
+$('lockbtn').onclick=async()=>{
+  if(localStorage.getItem(LOCK)){okUntil=0;if(await verify()){localStorage.removeItem(LOCK);okUntil=0;$('msg').textContent='Lock turned off.'}}
+  else{try{const c=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:'Zeel Attendance'},user:{id:rnd(16),name:'attendance',displayName:'Attendance lock'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required'}}});
+      localStorage.setItem(LOCK,JSON.stringify([...new Uint8Array(c.rawId)]));$('msg').textContent='Lock turned on.'}
+    catch(e){$('msg').textContent='Could not turn on the lock. Set a phone screen lock and try in Chrome or Safari.'}}
+  lockText();$('msg').scrollIntoView()};
+for(const [id,ev] of [['save','onclick'],['del','onclick'],['savebal','onclick'],['resetbal','onclick'],['savehol','onclick'],['saveleaves','onclick'],['restore','onchange']]){
+  const el=$(id),f=el[ev];el[ev]=async e=>{if(await verify())await f.call(el,e);else if(id==='restore')el.value=''}}
+var dirH=null,queue=Promise.resolve();
+const FOLDER='Zeel Attendence Backup';
+function idb(mode,fn){return new Promise((ok,no)=>{const o=indexedDB.open('zeel',1);o.onupgradeneeded=()=>o.result.createObjectStore('kv');o.onerror=()=>no(o.error);
+  o.onsuccess=()=>{const t=o.result.transaction('kv',mode),r=fn(t.objectStore('kv'));t.oncomplete=()=>ok(r.result);t.onerror=()=>no(t.error)}})}
+function monthFiles(){
+  const all=read(),now=iso(new Date()),Y=+now.slice(0,4),expired=+now.slice(5,7)>=3,out={};
+  for(const [k,v] of Object.entries(all)){if(!v.date||(expired&&+v.date.slice(0,4)<Y))continue;
+    const m=v.date.slice(0,7);if(!out[m]){out[m]={};for(const x of ['holidays','settings'])if(all[x])out[m][x]=all[x]}out[m][k]=v}
+  return out}
+function dirText(msg){$('pickdir').hidden=!window.showDirectoryPicker;
+  $('dirstate').textContent=msg||(dirH?'Automatic backup is on: one file per month in “'+FOLDER+'”. From March, last year’s files are deleted.':window.showDirectoryPicker?'Choose a folder once to turn on automatic monthly backup files.':'This browser can’t use a backup folder. This month’s file downloads when you punch out.')}
+function autoBackup(){
+  if(!dirH)return;
+  queue=queue.then(async()=>{
+    const o={mode:'readwrite'};
+    if(await dirH.queryPermission(o)!=='granted'&&await dirH.requestPermission(o)!=='granted')throw 0;
+    const dir=await dirH.getDirectoryHandle(FOLDER,{create:true});
+    for(const [m,data] of Object.entries(monthFiles())){const w=await (await dir.getFileHandle(m+'.txt',{create:true})).createWritable();await w.write(JSON.stringify(data));await w.close()}
+    const now=iso(new Date());
+    if(+now.slice(5,7)>=3){const old=[];for await(const name of dir.keys())if(/^\d{4}-\d{2}\.txt$/.test(name)&&+name.slice(0,4)<+now.slice(0,4))old.push(name);
+      for(const name of old)await dir.removeEntry(name)}
+    dirText();
+  }).catch(()=>dirText('Backup not saved. Tap “Choose backup folder” again and allow access.'))}
+$('pickdir').onclick=async()=>{try{dirH=await window.showDirectoryPicker({mode:'readwrite'})}catch(e){return}
+  try{await idb('readwrite',t=>t.put(dirH,'dir'))}catch(e){}dirText();autoBackup()};
+dirText();
+if(window.indexedDB)idb('readonly',t=>t.get('dir')).then(h=>{if(h){dirH=h;dirText()}}).catch(()=>{});
+const punchOut=$('pout').onclick;
+$('pout').onclick=()=>{punchOut();
+  if(dirH)return;
+  const m=iso(new Date()).slice(0,7),a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(monthFiles()[m]||{})],{type:'text/plain'}));a.download=m+'.txt';a.click()};
+lockText();
+// For each update: change VERSION and replace NEWS
+const VERSION='1.5',NEWS=['Monthly backup files in your own folder. Set it up in Settings.','Punch tab shows remaining time both without and with the 270 grace.','The app is now called Zeel Attendance Tracker.','Holiday list with day and date on the Punch tab: red passed, green today, blue upcoming.','Fingerprint or phone PIN lock for edits and deletes. Turn it on in Settings.','This What’s new message after every update.'];
+$('ver').textContent=$('newsver').textContent=VERSION;
+for(const t of NEWS){const li=document.createElement('li');li.textContent=t;$('newslist').append(li)}
+const openNews=()=>{$('news').hidden=false;$('newsok').focus()};
+$('shownews').onclick=openNews;
+$('newsok').onclick=()=>{$('news').hidden=true;try{localStorage.setItem('attendance-seen',VERSION)}catch(e){}};
+try{if(localStorage.getItem('attendance-seen')!==VERSION)openNews()}catch(e){}
+const want=new URLSearchParams(location.search).get('punch');
+if(col&&(want==='in'||want==='out')){
+  history.replaceState(null,'',location.pathname);
+  const t=recs[iso(new Date())]||{};
+  if(want==='in'?!t.in:t.in&&!t.out)$('p'+want).click();
+  else $('msg').textContent=want==='in'?'You already punched in today.':t.out?'You already punched out today.':'Punch in first.';
+}
+</script></body></html>
